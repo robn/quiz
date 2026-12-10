@@ -1,13 +1,42 @@
 #!/bin/bash
 
-OPTIND=1
-while getopts "SEu:n" opt ; do true ; done
-shift $(expr $OPTIND - 1)
+# we can't use the shell's getopts, because we need to trap --preserve-env.
+# getopt with longopts could help, but at least util-linux from getopts
+# doesn't know to stop at the first non-option, so if the program we want to
+# run under sudo has options, they will either match our args and be moved
+# before the -- and we consume them, or not match and getopt fails
+#
+# so we get to pick them apart by hand, hurrah. here's the deal. based on what
+# we've seen from the ZFS test suite, we need to ignore short options '-S',
+# '-E', '-n' and '-u <user>'. we also need to handle '--preserve-env=<...>'.
+# we also need to handle short groups, eg '-SuEn <user>'. This is fiddly.
 
-if [[ $# = 0 ]] ; then
-  exit 1
-fi
+# enable "one or more" patterns
+shopt -s extglob
 
+while true ; do
+  case "$1" in
+    # get the big one first
+    --preserve-env=*) shift ;; 
+
+    # any combination of single switches
+    -+([SEn])) shift ;;
+
+    # single switches with -u, so next arg is an arg
+    -+([SEnu])) shift 2 ;;
+
+    # any other option shape is an unknown option, abort
+    -*) echo "quiz-sudo: invalid option: $1" 1>&2 ; exit 1 ;;
+
+    # anything else is the first non-option, so the command to run
+    *) break ;;
+  esac
+done
+
+# eject if none left
+if [[ $# = 0 ]] ; then exit 1 ; fi
+
+# all good, run command directly
 exec env QUIZ_SUDO=1 "$@"
 
 # vim: ft=bash
